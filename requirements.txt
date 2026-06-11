@@ -1,0 +1,14 @@
+# Web UI / server
+flask>=3.0.0
+
+# Live integrations
+google-genai>=1.0.0       # Gemini 3 on Vertex AI (investigation)
+arize-otel>=0.7.0         # Arize AX observability (decision logging)
+
+# Real data + trained model (train_model.py / run_real.py)
+scikit-learn>=1.3.0
+joblib>=1.3.0
+pandas>=2.0.0
+
+# Note: the synthetic demo (run_demo.py) needs only the standard library;
+# the server falls back to it automatically when no dataset/model is present.
