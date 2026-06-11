@@ -1,0 +1,33 @@
+# Render blueprint — deploy the Sentinel web app.
+# In Render: New → Blueprint → connect this repo. Set the secret env vars
+# (marked sync:false) in the dashboard after the first deploy. See docs/DEPLOY.md.
+services:
+  - type: web
+    name: sentinel-fraud-agent
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      # --- Gemini (set these in the dashboard) ---
+      - key: GEMINI_MODE
+        value: live
+      - key: GEMINI_MODEL
+        value: gemini-3-flash-preview
+      - key: GCP_PROJECT
+        sync: false
+      - key: GCP_LOCATION
+        value: global
+      - key: GOOGLE_CREDENTIALS_JSON   # paste the full service-account JSON
+        sync: false
+      # --- Arize (set these in the dashboard) ---
+      - key: ARIZE_MODE
+        value: live
+      - key: ARIZE_API_KEY
+        sync: false
+      - key: ARIZE_SPACE
+        sync: false
