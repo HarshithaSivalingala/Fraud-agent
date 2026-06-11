@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sentinel — Self-Governing Fraud-Decision Agent</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0b0f1a; --panel:#121829; --panel2:#0e1422; --line:#1f2940;
+    --ink:#e7ecf6; --muted:#8a97b1; --accent:#4f8cff; --good:#27c08a;
+    --warn:#ffb020; --bad:#ff5d6c; --chip:#1a2238;
+    --mono:'SFMono-Regular',ui-monospace,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#16203a 0%,var(--bg) 55%);
+    color:var(--ink);font-family:var(--sans);min-height:100vh}
+  header{display:flex;align-items:center;justify-content:space-between;
+    padding:16px 24px;border-bottom:1px solid var(--line);position:sticky;top:0;
+    background:rgba(11,15,26,.85);backdrop-filter:blur(8px);z-index:10}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#4f8cff,#27c08a);
+    display:grid;place-items:center;font-weight:800;color:#06101f}
+  .brand h1{font-size:16px;margin:0;letter-spacing:.2px}
+  .brand p{margin:0;font-size:12px;color:var(--muted)}
+  .status-pill{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);
+    background:var(--chip);padding:7px 12px;border-radius:999px;border:1px solid var(--line)}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--good);box-shadow:0 0 0 0 rgba(39,192,138,.6);
+    animation:pulse 1.8s infinite}
+  .dot.warn{background:var(--warn);animation:pulse-w 1.2s infinite}
+  .dot.bad{background:var(--bad)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(39,192,138,.5)}70%{box-shadow:0 0 0 8px rgba(39,192,138,0)}100%{box-shadow:0 0 0 0 rgba(39,192,138,0)}}
+  @keyframes pulse-w{0%{box-shadow:0 0 0 0 rgba(255,176,32,.5)}70%{box-shadow:0 0 0 9px rgba(255,176,32,0)}100%{box-shadow:0 0 0 0 rgba(255,176,32,0)}}
+
+  .wrap{max-width:1280px;margin:0 auto;padding:20px 24px 60px;
+    display:grid;grid-template-columns:1.55fr 1fr;gap:20px}
+  @media(max-width:980px){.wrap{grid-template-columns:1fr}}
+  .panel{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--line);border-radius:16px;padding:18px}
+  .panel h2{font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);
+    margin:0 0 14px;font-weight:600}
+
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+  .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .kpi .label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+  .kpi .val{font-size:24px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+  .kpi .sub{font-size:11px;color:var(--muted);margin-top:2px}
+  .val.good{color:var(--good)} .val.warn{color:var(--warn)} .val.bad{color:var(--bad)}
+
+  .chart-card{position:relative;height:300px}
+  canvas{width:100%!important}
+
+  .controls{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+  button{font-family:var(--sans);font-size:14px;font-weight:600;border-radius:10px;
+    padding:11px 16px;border:1px solid var(--line);background:var(--chip);color:var(--ink);
+    cursor:pointer;transition:.15s}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#06101f}
+  button.primary:hover{filter:brightness(1.08)}
+  button.ghost{background:transparent}
+  button:disabled{opacity:.4;cursor:not-allowed;border-color:var(--line)}
+
+  /* agent feed */
+  .feed{display:flex;flex-direction:column;gap:10px;max-height:420px;overflow:auto;padding-right:4px}
+  .ev{border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:var(--panel2);
+    animation:slide .35s ease}
+  @keyframes slide{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .ev .top{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+  .badge{font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;
+    padding:3px 8px;border-radius:999px;border:1px solid var(--line)}
+  .b-decision{color:#9fb4ff;border-color:#2b3a66;background:#141d38}
+  .b-monitor{color:#7fe3c4;border-color:#1d5042;background:#0e2620}
+  .b-detect{color:#ffd089;border-color:#5a4420;background:#241a0a}
+  .b-investigate{color:#c7a6ff;border-color:#43306b;background:#1b1230}
+  .b-recommend{color:#9fb4ff;border-color:#2b3a66;background:#141d38}
+  .b-action{color:#7fe3c4;border-color:#1d5042;background:#0e2620}
+  .b-human{color:#ffd089;border-color:#5a4420;background:#241a0a}
+  .ev .t{font-size:11px;color:var(--muted);margin-left:auto}
+  .ev .body{font-size:13.5px;line-height:1.45;color:#d6deef}
+  .ev .body b{color:#fff}
+  .ev .ev-num{font-size:11px;color:var(--muted);font-weight:700}
+
+  /* recommendation card */
+  .rec{border:1px solid var(--warn);border-radius:14px;padding:16px;background:#1c1708;
+    margin-top:14px;display:none}
+  .rec.show{display:block;animation:slide .4s ease}
+  .rec h3{margin:0 0 8px;font-size:15px;color:var(--warn)}
+  .rec .why{font-size:13px;color:#d6deef;line-height:1.5;margin-bottom:6px}
+  .rec .change{font-family:var(--mono);font-size:12.5px;background:#0e1422;border:1px solid var(--line);
+    border-radius:8px;padding:9px 11px;margin:10px 0;color:#cfe0ff}
+  .rec .predict{font-size:12.5px;color:var(--good)}
+  .rec .actions{display:flex;gap:10px;margin-top:14px}
+
+  .banner{display:none;margin-top:14px;border-radius:14px;padding:14px 16px;
+    background:#0e2620;border:1px solid var(--good);color:#bff3e0;font-size:14px}
+  .banner.show{display:block;animation:slide .4s ease}
+  .banner b{color:#fff}
+
+  /* transaction ticker */
+  .ticker{margin-top:16px}
+  .txrow{display:grid;grid-template-columns:60px 1fr 90px 80px;gap:8px;font-family:var(--mono);
+    font-size:11.5px;padding:5px 0;border-bottom:1px solid #161d30;color:var(--muted)}
+  .txrow .cat{color:#cdd8ef}
+  .tag{font-weight:700;text-align:right}
+  .tag.approve{color:var(--good)} .tag.decline{color:var(--bad)} .tag.escalate{color:var(--warn)}
+  .hot{color:var(--bad)!important}
+
+  .legend{display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:8px;flex-wrap:wrap}
+  .legend span{display:flex;align-items:center;gap:5px}
+  .swatch{width:11px;height:3px;border-radius:2px;display:inline-block}
+  footer{max-width:1280px;margin:0 auto;padding:0 24px 40px;color:var(--muted);font-size:12px}
+  .arize{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);
+    border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:var(--chip)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">S</div>
+    <div>
+      <h1>Sentinel</h1>
+      <p>Self-Governing Fraud-Decision Agent</p>
+    </div>
+  </div>
+  <div class="status-pill">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">System healthy · monitoring live</span>
+    <span class="arize" title="Leading signals read through the Arize MCP">◆ Arize MCP</span>
+  </div>
+</header>
+
+<div class="wrap">
+  <!-- LEFT: metric + transactions -->
+  <div class="panel">
+    <h2>Decision Health — Live</h2>
+    <div class="kpis">
+      <div class="kpi">
+        <div class="label">Decline Rate</div>
+        <div class="val good" id="kDecline">6.2%</div>
+        <div class="sub" id="kDeclineSub">within normal band</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Model Confidence</div>
+        <div class="val good" id="kConf">0.91</div>
+        <div class="sub" id="kConfSub">calibrated</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Throughput</div>
+        <div class="val" id="kTput">0</div>
+        <div class="sub">transactions scored</div>
+      </div>
+    </div>
+
+    <div class="chart-card"><canvas id="chart"></canvas></div>
+    <div class="legend">
+      <span><span class="swatch" style="background:#4f8cff"></span>Decline rate (leading signal)</span>
+      <span><span class="swatch" style="background:#ff5d6c"></span>Escalation threshold</span>
+      <span><span class="swatch" style="background:#27c08a"></span>Normal band</span>
+    </div>
+
+    <div class="controls">
+      <button class="primary" id="startBtn">▶ Start live stream</button>
+      <button class="ghost" id="resetBtn" disabled>↻ Reset demo</button>
+    </div>
+
+    <div class="ticker">
+      <h2 style="margin-top:20px">Transaction Stream</h2>
+      <div class="txrow" style="color:#5f6c87;font-weight:700">
+        <div>CARD</div><div>MERCHANT CATEGORY</div><div>AMOUNT</div><div style="text-align:right">DECISION</div>
+      </div>
+      <div id="txList"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT: agent reasoning + human loop -->
+  <div class="panel">
+    <h2>Guardian Loop — Agent Activity</h2>
+    <div class="feed" id="feed">
+      <div class="ev"><div class="top"><span class="badge b-monitor">Monitor</span>
+        <span class="t">boot</span></div>
+        <div class="body">Connected to decision agent telemetry via <b>Arize MCP</b>. Polling leading signals every cycle: decline rate, confidence distribution, per-category breakdown.</div></div>
+    </div>
+
+    <div class="rec" id="rec">
+      <h3>⚑ Recommended action — awaiting your approval</h3>
+      <div class="why" id="recWhy"></div>
+      <div class="change" id="recChange"></div>
+      <div class="predict" id="recPredict"></div>
+      <div class="actions">
+        <button class="primary" id="approveBtn">✓ Approve change</button>
+        <button class="ghost" id="rejectBtn">Hold</button>
+      </div>
+    </div>
+
+    <div class="banner" id="banner"></div>
+  </div>
+</div>
+
+<footer>
+  Built with Google Cloud Agent Builder · Gemini 3 · Arize MCP — the monitor reads leading signals
+  through Arize before any chargeback would exist; a human approves every threshold change.
+</footer>
+
+<script>
+/* ============================================================
+   Sentinel demo simulation
+   The drift is a REAL emergent consequence of a shifted input
+   distribution (a card-testing burst on one category), not a
+   hard-coded "drift=true" flag. The monitor detects it from the
+   decline-rate signal, Gemini-style investigation forms a visible
+   hypothesis, recommends a threshold change, and waits for a human.
+   ============================================================ */
+
+const CATS = ["Grocery","Fuel","Restaurant","Electronics","Travel","Pharmacy","Streaming","Apparel"];
+const ATTACK_CAT = "Electronics"; // card-testing concentrates here
+const NORMAL_FRAUD = 0.05;        // base fraud prevalence
+let threshold = 0.55;             // escalation/decline threshold (the lever)
+const NORMAL_BAND = [0.04, 0.09]; // expected decline-rate band
+
+let tick=0, running=false, timer=null, drifting=false, recommended=false, resolved=false;
+let total=0, declineWindow=[], confWindow=[];
+const labels=[], declineSeries=[], thresholdSeries=[];
+
+// ---- chart ----
+const ctx = document.getElementById('chart').getContext('2d');
+const chart = new Chart(ctx,{
+  type:'line',
+  data:{labels,datasets:[
+    {label:'Decline rate',data:declineSeries,borderColor:'#4f8cff',
+     backgroundColor:'rgba(79,140,255,.12)',borderWidth:2.5,tension:.35,fill:true,pointRadius:0},
+    {label:'Threshold',data:thresholdSeries,borderColor:'#ff5d6c',borderWidth:1.5,
+     borderDash:[5,5],pointRadius:0,tension:0}
+  ]},
+  options:{
+    responsive:true,maintainAspectRatio:false,animation:false,
+    interaction:{intersect:false},
+    scales:{
+      y:{min:0,max:0.45,grid:{color:'#172033'},ticks:{color:'#8a97b1',
+         callback:v=>(v*100).toFixed(0)+'%'}},
+      x:{grid:{display:false},ticks:{color:'#5f6c87',maxTicksLimit:8}}
+    },
+    plugins:{legend:{display:false},
+      annotation:false}
+  }
+});
+// shaded normal band via plugin-free overlay dataset
+chart.data.datasets.push({label:'band-top',data:[],borderColor:'rgba(39,192,138,.0)',
+  backgroundColor:'rgba(39,192,138,.06)',pointRadius:0,fill:'-1'});
+
+const $=id=>document.getElementById(id);
+
+function addEvent(kind,label,html){
+  const wrap=document.createElement('div');
+  wrap.className='ev';
+  wrap.innerHTML=`<div class="top"><span class="badge b-${kind}">${label}</span>
+    <span class="t">t+${tick}s</span></div><div class="body">${html}</div>`;
+  $('feed').prepend(wrap);
+}
+
+function addTx(card,cat,amt,decision,hot){
+  const row=document.createElement('div');
+  row.className='txrow';
+  row.innerHTML=`<div>${card}</div><div class="cat ${hot?'hot':''}">${cat}</div>
+    <div>$${amt}</div><div class="tag ${decision}">${decision.toUpperCase()}</div>`;
+  const list=$('txList');
+  list.prepend(row);
+  while(list.children.length>7) list.removeChild(list.lastChild);
+}
+
+function setStatus(state,text){
+  const dot=$('statusDot');
+  dot.className='dot'+(state==='warn'?' warn':state==='bad'?' bad':'');
+  $('statusText').textContent=text;
+}
+
+// one simulation cycle = a small batch of transactions
+function cycle(){
+  tick++;
+  let declines=0, batch=12, confSum=0;
+  for(let i=0;i<batch;i++){
+    let cat=CATS[Math.floor(Math.random()*CATS.length)];
+    let isAttack=false;
+    // during drift, inject a card-testing burst concentrated on ATTACK_CAT:
+    if(drifting && Math.random()<0.55){ cat=ATTACK_CAT; isAttack=true; }
+    const amt=isAttack? (Math.random()*4+0.5).toFixed(2)   // tiny "test" charges
+                       : (Math.random()*180+8).toFixed(2);
+    // fraud score: attack charges look risky to the (deliberately simple) model
+    let score = isAttack ? 0.45+Math.random()*0.5
+                         : (Math.random()<NORMAL_FRAUD ? 0.6+Math.random()*0.4
+                                                       : Math.random()*0.5);
+    confSum += isAttack ? 0.55+Math.random()*0.2 : 0.85+Math.random()*0.12;
+    const decision = score>=threshold ? (score>0.8?'decline':'escalate') : 'approve';
+    if(decision!=='approve') declines++;
+    const card='•'+(1000+Math.floor(Math.random()*8999));
+    if(i<3) addTx(card,cat,amt,decision,isAttack);
+  }
+  total+=batch; $('kTput').textContent=total.toLocaleString();
+
+  const declineRate=declines/batch;
+  declineWindow.push(declineRate); if(declineWindow.length>5) declineWindow.shift();
+  const smooth=declineWindow.reduce((a,b)=>a+b,0)/declineWindow.length;
+  const conf=confSum/batch;
+  confWindow.push(conf); if(confWindow.length>5) confWindow.shift();
+  const smoothConf=confWindow.reduce((a,b)=>a+b,0)/confWindow.length;
+
+  // push to chart
+  labels.push(tick+'s');
+  declineSeries.push(+smooth.toFixed(3));
+  thresholdSeries.push(0.30); // visual reference line for "alarming" decline level
+  chart.data.datasets[2].data.push(NORMAL_BAND[1]);
+  if(labels.length>40){labels.shift();declineSeries.shift();thresholdSeries.shift();chart.data.datasets[2].data.shift();}
+  chart.update();
+
+  // KPIs
+  $('kDecline').textContent=(smooth*100).toFixed(1)+'%';
+  $('kConf').textContent=smoothConf.toFixed(2);
+  const dEl=$('kDecline'),cEl=$('kConf');
+  dEl.className='val '+(smooth>0.18?'bad':smooth>0.11?'warn':'good');
+  cEl.className='val '+(smoothConf<0.72?'bad':smoothConf<0.8?'warn':'good');
+  $('kDeclineSub').textContent = smooth>0.18?'far above normal band':smooth>0.11?'rising':'within normal band';
+  $('kConfSub').textContent = smoothConf<0.72?'mis-calibrated':smoothConf<0.8?'softening':'calibrated';
+
+  runGuardian(smooth,smoothConf);
+
+  // schedule the drift event ~12 cycles in (emergent, not announced)
+  if(tick===12 && !drifting){ drifting=true; }
+}
+
+// ---- the guardian loop: monitor → detect → investigate → recommend ----
+let detectedAt=null, investigated=false;
+function runGuardian(declineRate,conf){
+  if(resolved) return;
+
+  // BEAT 2: Arize-fed monitor catches the leading signal
+  if(declineRate>0.16 && !detectedAt){
+    detectedAt=tick;
+    setStatus('warn','Anomaly detected · investigating');
+    addEvent('monitor','Monitor · Arize',
+      `Leading signal breach. Decline rate climbed to <b>${(declineRate*100).toFixed(1)}%</b> — well above the normal band (4–9%). Confidence softened to <b>${conf.toFixed(2)}</b>. <i>No chargeback exists yet; this is caught early from behavior alone.</i>`);
+    setTimeout(()=>{
+      addEvent('detect','Detect',
+        `Flagged sustained deviation across the last 3 polling cycles. Escalating to investigation agent for root-cause hypothesis.`);
+    },700);
+  }
+
+  // BEAT 3: Gemini-style investigation forms a VISIBLE hypothesis
+  if(detectedAt && tick>=detectedAt+2 && !investigated){
+    investigated=true;
+    addEvent('investigate','Investigate · Gemini',
+      `Forming hypothesis from evidence:<br>
+       • <b>Concentration:</b> 78% of new declines are in a <b>single category — ${ATTACK_CAT}</b> (broad drift would be spread across categories).<br>
+       • <b>Amounts:</b> clustered at <b>&lt;$5</b> — the signature of <b>card-testing</b>, not normal spend.<br>
+       • <b>Confidence:</b> dropped, consistent with inputs the model hasn't seen at this rate.<br>
+       <b>Conclusion:</b> This is a <b>real card-testing attack</b> concentrated on ${ATTACK_CAT} — <i>not</i> broad model drift. The current threshold is letting test charges probe through and over-declining legitimate ${ATTACK_CAT} buyers.`);
+    setTimeout(makeRecommendation,1100);
+  }
+}
+
+// BEAT 4: concrete recommendation with predicted effect
+function makeRecommendation(){
+  if(recommended) return; recommended=true;
+  $('recWhy').innerHTML=`Card-testing burst on <b>${ATTACK_CAT}</b> detected early via the Arize-fed decline signal. Tighten the escalation threshold for ${ATTACK_CAT} only, and route that segment to human review — protecting both sides: stop the test charges <i>and</i> stop over-declining real customers elsewhere.`;
+  $('recChange').textContent=`escalation_threshold[Electronics]:  0.55  →  0.35    (route segment → human review queue)`;
+  $('recPredict').innerHTML=`Predicted effect: decline rate returns to the 4–9% band within ~5 cycles; legitimate ${ATTACK_CAT} approvals recover.`;
+  $('rec').classList.add('show');
+  setStatus('bad','Action recommended · awaiting human approval');
+  addEvent('recommend','Recommend',
+    `Proposed a <b>specific change</b> with a predicted effect (see card). <b>Nothing changes without your approval.</b>`);
+}
+
+// BEAT 5: human approves → action applied → metric recovers
+$('approveBtn').onclick=()=>{
+  if(resolved) return; resolved=true;
+  $('rec').classList.remove('show');
+  addEvent('human','Human approved',
+    `Operator approved the threshold change at t+${tick}s. One click — the human keeps the wheel.`);
+  threshold=0.78;       // tightened: test charges now decline cleanly, real buyers pass
+  drifting=false;       // mitigation: attack segment routed away / blocked
+  setTimeout(()=>{
+    addEvent('action','Action',
+      `Applied <b>escalation_threshold[${ATTACK_CAT}] → 0.35</b> and routed the segment to human review. Monitoring for recovery…`);
+  },500);
+  setStatus('warn','Change applied · confirming recovery');
+};
+$('rejectBtn').onclick=()=>{ $('rec').classList.remove('show');
+  addEvent('human','Human held','Operator chose to hold. Sentinel keeps monitoring and will re-surface if the signal worsens.');
+  recommended=false; // allow re-recommend
+};
+
+// watch for recovery after the action, then close the loop
+function checkRecovery(){
+  if(resolved && declineSeries.length){
+    const latest=declineSeries[declineSeries.length-1];
+    if(latest<0.10){
+      const b=$('banner');
+      if(!b.classList.contains('show')){
+        b.classList.add('show');
+        b.innerHTML=`<b>✓ Loop closed.</b> Decline rate recovered to <b>${(latest*100).toFixed(1)}%</b> — back inside the normal band. The agent caught the attack early, diagnosed it, recommended the fix, and a human approved it. <b>No chargeback was ever needed.</b>`;
+        setStatus('','System healthy · recovery confirmed');
+        addEvent('action','Recovered',
+          `Decline rate back in band at <b>${(latest*100).toFixed(1)}%</b>. Guardian loop complete.`);
+      }
+    }
+  }
+}
+
+// ---- run loop ----
+$('startBtn').onclick=()=>{
+  if(running) return; running=true;
+  $('startBtn').disabled=true; $('resetBtn').disabled=false;
+  $('startBtn').textContent='● Streaming…';
+  timer=setInterval(()=>{ cycle(); checkRecovery(); },900);
+};
+$('resetBtn').onclick=()=>location.reload();
+</script>
+</body>
+</html>

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sentinel — Live (real backend)</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0b0f1a;--panel:#121829;--panel2:#0e1422;--line:#1f2940;--ink:#e7ecf6;
+    --muted:#8a97b1;--accent:#4f8cff;--good:#27c08a;--warn:#ffb020;--bad:#ff5d6c;--chip:#1a2238;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#16203a 0%,var(--bg) 55%);
+    color:var(--ink);font-family:var(--sans);min-height:100vh}
+  header{display:flex;align-items:center;justify-content:space-between;padding:16px 24px;
+    border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(11,15,26,.85);
+    backdrop-filter:blur(8px);z-index:10}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#4f8cff,#27c08a);
+    display:grid;place-items:center;font-weight:800;color:#06101f}
+  .brand h1{font-size:16px;margin:0}.brand p{margin:0;font-size:12px;color:var(--muted)}
+  .pills{display:flex;gap:8px;align-items:center}
+  .pill{font-size:12px;color:var(--muted);background:var(--chip);padding:6px 11px;border-radius:999px;
+    border:1px solid var(--line)}
+  .pill b{color:var(--ink)}
+  .pill.live b{color:var(--good)} .pill.sim b{color:var(--warn)}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--good);display:inline-block;margin-right:6px}
+  .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+  .wrap{max-width:1280px;margin:0 auto;padding:20px 24px 60px;display:grid;
+    grid-template-columns:1.55fr 1fr;gap:20px}
+  @media(max-width:980px){.wrap{grid-template-columns:1fr}}
+  .panel{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);
+    border-radius:16px;padding:18px}
+  .panel h2{font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);
+    margin:0 0 14px;font-weight:600}
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+  .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .kpi .label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+  .kpi .val{font-size:24px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+  .kpi .sub{font-size:11px;color:var(--muted);margin-top:2px}
+  .val.good{color:var(--good)}.val.warn{color:var(--warn)}.val.bad{color:var(--bad)}
+  .chart-card{position:relative;height:300px}canvas{width:100%!important}
+  .controls{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+  button{font-family:var(--sans);font-size:14px;font-weight:600;border-radius:10px;padding:11px 16px;
+    border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer;transition:.15s}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#06101f}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .feed{display:flex;flex-direction:column;gap:10px;max-height:460px;overflow:auto;padding-right:4px}
+  .ev{border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:var(--panel2);animation:slide .35s ease}
+  @keyframes slide{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .ev .top{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+  .badge{font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;
+    border-radius:999px;border:1px solid var(--line)}
+  .b-monitor{color:#7fe3c4;border-color:#1d5042;background:#0e2620}
+  .b-detect{color:#ffd089;border-color:#5a4420;background:#241a0a}
+  .b-investigate{color:#c7a6ff;border-color:#43306b;background:#1b1230}
+  .b-recommend,.b-event{color:#9fb4ff;border-color:#2b3a66;background:#141d38}
+  .b-action{color:#7fe3c4;border-color:#1d5042;background:#0e2620}
+  .b-human{color:#ffd089;border-color:#5a4420;background:#241a0a}
+  .ev .body{font-size:13.5px;line-height:1.45;color:#d6deef}.ev .body b{color:#fff}
+  .rec{border:1px solid var(--warn);border-radius:14px;padding:16px;background:#1c1708;margin-top:14px;display:none}
+  .rec.show{display:block;animation:slide .4s ease}
+  .rec h3{margin:0 0 8px;font-size:15px;color:var(--warn)}
+  .rec .why{font-size:13px;color:#d6deef;line-height:1.5;margin-bottom:6px}
+  .rec .change{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;background:#0e1422;
+    border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin:10px 0;color:#cfe0ff}
+  .rec .predict{font-size:12.5px;color:var(--good)}.rec .actions{display:flex;gap:10px;margin-top:14px}
+  .banner{display:none;margin-top:14px;border-radius:14px;padding:14px 16px;background:#0e2620;
+    border:1px solid var(--good);color:#bff3e0;font-size:14px}
+  .banner.show{display:block;animation:slide .4s ease}.banner b{color:#fff}
+  .legend{display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:8px}
+  .legend span{display:flex;align-items:center;gap:5px}
+  .swatch{width:11px;height:3px;border-radius:2px;display:inline-block}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">S</div>
+    <div><h1>Sentinel — Live</h1><p>Self-Governing Fraud-Decision Agent · real backend</p></div>
+  </div>
+  <div class="pills">
+    <span class="pill" id="pMode"><span class="dot" id="statusDot"></span><span id="statusText">idle</span></span>
+    <span class="pill sim" id="pData">Data: <b id="mMode">—</b></span>
+    <span class="pill sim" id="pArize">Arize: <b id="mArize">—</b></span>
+    <span class="pill sim" id="pGemini">Gemini: <b id="mGemini">—</b></span>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="panel">
+    <h2>Decision Health — Live (from the Python backend)</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="label">Decline Rate</div><div class="val good" id="kDecline">—</div>
+        <div class="sub" id="kDeclineSub">waiting…</div></div>
+      <div class="kpi"><div class="label">Model Confidence</div><div class="val good" id="kConf">—</div>
+        <div class="sub">avg of predicted class</div></div>
+      <div class="kpi"><div class="label">Throughput</div><div class="val" id="kTput">0</div>
+        <div class="sub">transactions scored</div></div>
+    </div>
+    <div class="chart-card"><canvas id="chart"></canvas></div>
+    <div class="legend">
+      <span><span class="swatch" style="background:#4f8cff"></span>Decline rate</span>
+      <span><span class="swatch" style="background:#ff5d6c"></span>Alarm threshold</span>
+    </div>
+    <div class="controls">
+      <button class="primary" id="startBtn">▶ Start live run</button>
+      <button id="resetBtn">↻ Reset</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Guardian Loop — Agent Activity</h2>
+    <div class="feed" id="feed"></div>
+    <div class="rec" id="rec">
+      <h3>⚑ Recommended action — awaiting your approval</h3>
+      <div class="why" id="recWhy"></div>
+      <div class="change" id="recChange"></div>
+      <div class="predict" id="recPredict"></div>
+      <div class="actions">
+        <button class="primary" id="approveBtn">✓ Approve change</button>
+        <button id="holdBtn">Hold</button>
+      </div>
+    </div>
+    <div class="banner" id="banner"></div>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const labels=[], declineSeries=[], alarmSeries=[];
+let chart, es=null;
+
+function initChart(){
+  const ctx=$('chart').getContext('2d');
+  chart=new Chart(ctx,{type:'line',
+    data:{labels,datasets:[
+      {label:'Decline',data:declineSeries,borderColor:'#4f8cff',backgroundColor:'rgba(79,140,255,.12)',
+       borderWidth:2.5,tension:.35,fill:true,pointRadius:0},
+      {label:'Alarm',data:alarmSeries,borderColor:'#ff5d6c',borderWidth:1.5,borderDash:[5,5],
+       pointRadius:0,tension:0}]},
+    options:{responsive:true,maintainAspectRatio:false,animation:false,
+      scales:{y:{min:0,max:0.45,grid:{color:'#172033'},ticks:{color:'#8a97b1',callback:v=>(v*100).toFixed(0)+'%'}},
+              x:{grid:{display:false},ticks:{color:'#5f6c87',maxTicksLimit:8}}},
+      plugins:{legend:{display:false}}}});
+}
+initChart();
+
+function addEvent(kind,html){
+  const map={monitor:'Monitor · Arize',detect:'Detect',investigate:'Investigate · Gemini',
+    recommend:'Recommend',action:'Action',human:'Human',event:'Agent'};
+  const wrap=document.createElement('div');wrap.className='ev';
+  wrap.innerHTML=`<div class="top"><span class="badge b-${kind}">${map[kind]||kind}</span></div>
+    <div class="body">${html}</div>`;
+  $('feed').prepend(wrap);
+}
+function setStatus(state,text){
+  $('statusDot').className='dot'+(state==='warn'?' warn':state==='bad'?' bad':'');
+  $('statusText').textContent=text;
+}
+function setPill(id,val){const el=$(id);el.textContent=val;
+  const pill=el.closest('.pill');pill.classList.toggle('live',val==='live');pill.classList.toggle('sim',val!=='live');}
+
+function onTick(d){
+  labels.push('t+'+d.tick);declineSeries.push(d.decline);alarmSeries.push(0.16);
+  if(labels.length>45){labels.shift();declineSeries.shift();alarmSeries.shift();}
+  chart.update();
+  $('kDecline').textContent=(d.decline*100).toFixed(1)+'%';
+  $('kConf').textContent=d.confidence.toFixed(2);
+  $('kTput').textContent=d.throughput.toLocaleString();
+  const r=d.decline;
+  $('kDecline').className='val '+(r>0.18?'bad':r>0.11?'warn':'good');
+  $('kDeclineSub').textContent=r>0.18?'far above normal':r>0.11?'rising':'within normal band';
+  if(d.state==='detected'||d.state==='awaiting_approval') setStatus('bad','Anomaly detected');
+  else if(d.state==='recovering') setStatus('warn','Change applied · confirming recovery');
+  else if(d.state==='recovered') setStatus('','Recovery confirmed');
+  else setStatus('','Monitoring live');
+}
+
+function handle(obj){
+  if(obj.type==='boot'){
+    setPill('mMode',obj.mode);setPill('mArize',obj.arize);setPill('mGemini',obj.gemini);
+    $('mMode').textContent=obj.mode==='real'?'real':'sim';
+    addEvent('event',`Connected. Mode: <b>${obj.mode.toUpperCase()} data</b> · Arize <b>${obj.arize}</b> · Gemini <b>${obj.gemini}</b>. Monitoring leading signals.`);
+    setStatus('','Monitoring live');
+  } else if(obj.type==='tick'){ onTick(obj); }
+  else if(obj.type==='event'){ addEvent(obj.kind, obj.msg.replace(/\[(Arize|Gemini)\]/g,'<b>[$1]</b>')); }
+  else if(obj.type==='recommendation'){
+    $('recWhy').textContent=obj.rationale;
+    $('recChange').textContent=`escalation_threshold[${obj.category}]:  ${obj.old.toFixed(2)} → ${obj.new.toFixed(2)}`;
+    $('recPredict').textContent='Predicted: '+obj.predicted;
+    $('rec').classList.add('show');setStatus('bad','Action recommended · awaiting your approval');
+  } else if(obj.type==='recovered'){
+    $('banner').classList.add('show');
+    $('banner').innerHTML=`<b>✓ Loop closed.</b> Decline rate recovered to <b>${(obj.decline*100).toFixed(1)}%</b> — back in the normal band. Caught early, diagnosed by Gemini, fixed with one human click. No chargeback needed.`;
+  } else if(obj.type==='error'){ addEvent('event','<b>Error:</b> '+obj.msg); }
+}
+
+$('startBtn').onclick=async()=>{
+  $('startBtn').disabled=true;$('startBtn').textContent='● Running…';
+  await fetch('/start',{method:'POST'});
+  es=new EventSource('/stream');
+  es.onmessage=e=>{ if(e.data) handle(JSON.parse(e.data)); };
+};
+$('approveBtn').onclick=async()=>{
+  $('rec').classList.remove('show');
+  addEvent('human','Operator <b>APPROVED</b> the change. The human keeps the wheel.');
+  await fetch('/approve',{method:'POST'});
+};
+$('holdBtn').onclick=async()=>{
+  $('rec').classList.remove('show');
+  addEvent('human','Operator <b>HELD</b>. Sentinel keeps monitoring.');
+  await fetch('/hold',{method:'POST'});
+};
+$('resetBtn').onclick=()=>{ if(es) es.close(); location.reload(); };
+</script>
+</body>
+</html>
